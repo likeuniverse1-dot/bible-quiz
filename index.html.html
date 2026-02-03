@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>요한계시록 1:1 음성 퀴즈 (음성 피드백 포함)</title>
+    <style>
+        body {
+            font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            width: 90%;
+            max-width: 700px;
+            text-align: center;
+        }
+        h1 { color: #2c3e50; margin-bottom: 10px; }
+        .subtitle { color: #7f8c8d; margin-bottom: 30px; font-size: 0.95em; line-height: 1.6; }
+        .highlight { color: #e67e22; font-weight: bold; }
+        .command { color: #e74c3c; font-weight: bold; }
+
+        /* 상태 배지 */
+        .status-badge {
+            display: inline-block;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 0.9em;
+            margin-bottom: 20px;
+            transition: all 0.3s;
+        }
+        .status-ready { background-color: #ecf0f1; color: #7f8c8d; }
+        .status-waiting { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; animation: glow 2s infinite; }
+        .status-recording { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; animation: pulse 1.5s infinite; }
+        .status-reset { background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+
+        @keyframes glow { 0% { opacity: 0.8; } 50% { opacity: 1; } 100% { opacity: 0.8; } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+
+        /* 시작 버튼 */
+        .mic-btn {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            padding: 15px 40px;
+            font-size: 18px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3);
+            transition: transform 0.2s;
+            margin-bottom: 20px;
+        }
+        .mic-btn:hover { background-color: #2980b9; transform: translateY(-2px); }
+        .mic-btn:disabled { background-color: #bdc3c7; cursor: not-allowed; transform: none; }
+
+        /* 결과 표시 영역 */
+        .result-box {
+            border: 2px dashed #bdc3c7;
+            border-radius: 10px;
+            padding: 20px;
+            min-height: 80px;
+            background-color: #fafafa;
+            text-align: left;
+            margin-bottom: 20px;
+        }
+        .result-placeholder { color: #aaa; font-style: italic; }
+        .user-text { font-size: 1.1em; color: #333; line-height: 1.6; }
+
+        /* 피드백 영역 */
+        .feedback { display: none; padding: 20px; border-radius: 10px; text-align: left; }
+        .feedback.correct { background-color: #d4edda; border: 1px solid #c3e6cb; color: #155724; display: block; }
+        .feedback.wrong { background-color: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; display: block; }
+        
+        .correct-answer-box {
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(255,255,255,0.6);
+            border-radius: 5px;
+            font-size: 0.95em;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>요한계시록 1장 1절 암송</h1>
+    <p class="subtitle">
+        1. <span class="highlight">"음성 인식"</span>이라고 말하면 녹음이 시작됩니다.<br>
+        2. 암송 중 실수가 있다면 <span class="command">"처음부터 다시"</span>라고 말하세요.<br>
+        3. 암송이 끝나고 <strong>5초간 침묵</strong>하면 채점 결과가 음성으로 나옵니다.
+    </p>
+
+    <div id="statusBadge" class="status-badge status-ready">시스템 꺼짐</div>
+    <br>
+    <button id="startBtn" class="mic-btn" onclick="startSystem()">시스템 시작 (마이크 권한 허용)</button>
+
+    <div class="result-box">
+        <div id="userOutput" class="result-placeholder">여기에 인식된 말씀이 표시됩니다...</div>
+    </div>
+
+    <div id="feedbackBox" class="feedback"></div>
+</div>
+
+<script>
+    // === 설정 및 정답 ===
+    const correctAnswer = "예수 그리스도의 계시라 이는 하나님이 그에게 주사 반드시 속히 될 일을 그 종들에게 보이시려고 그 천사를 그 종 요한에게 보내어 지시하신 것이라";
+    
+    const WAKE_WORD = "음성 인식";     // 시작 명령어
+    const RESET_WORD = "처음부터 다시"; // 리셋 명령어
+    const SILENCE_DELAY = 5000;       // 5초간 침묵 시 채점
+
+    // === 변수 ===
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isSystemActive = false;
+    let isRecordingQuiz = false;
+    let silenceTimer = null;
+    let finalTranscript = "";
+
+    const startBtn = document.getElementById('startBtn');
+    const statusBadge = document.getElementById('statusBadge');
+    const userOutput = document.getElementById('userOutput');
+    const feedbackBox = document.getElementById('feedbackBox');
+
+    // === 초기화 ===
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'ko-KR';
+        recognition.continuous = true; 
+        recognition.interimResults = true; 
+
+        recognition.onresult = (event) => {
+            let interimTranscript = '';
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+                if (event.results[i].isFinal) {
+                    finalTranscript += event.results[i][0].transcript;
+                } else {
+                    interimTranscript += event.results[i][0].transcript;
+                }
+            }
+
+            const rawText = finalTranscript + interimTranscript;
+            const textForCommand = rawText.replace(/\s/g, '');
+
+            // 1. 리셋 명령
+            if (textForCommand.includes(RESET_WORD.replace(/\s/g, ''))) {
+                resetAll();
+                return;
+            }
+
+            // 2. 시작 명령
+            if (isSystemActive && !isRecordingQuiz) {
+                if (textForCommand.includes(WAKE_WORD.replace(/\s/g, ''))) {
+                    startQuizMode();
+                }
+            }
+            
+            // 3. 퀴즈 녹음 중
+            if (isRecordingQuiz) {
+                // "음성 인식" 단어 제거 후 표시
+                let displayText = rawText
+                    .replace(new RegExp(WAKE_WORD.replace(/\s/g, '\\s*'), 'g'), '') 
+                    .replace(new RegExp(RESET_WORD.replace(/\s/g, '\\s*'), 'g'), '') 
+                    .trim();
+
+                userOutput.innerHTML = `<span class="user-text">${displayText}</span>`;
+                userOutput.classList.remove('result-placeholder');
+
+                // 침묵 감지 타이머
+                clearTimeout(silenceTimer);
+                silenceTimer = setTimeout(() => {
+                    finishQuiz(displayText); 
+                }, SILENCE_DELAY);
+            }
+        };
+
+        recognition.onend = () => {
+            if (isSystemActive) {
+                try { recognition.start(); } catch(e) {}
+            }
+        };
+
+        recognition.onerror = (event) => {
+            if (event.error === 'not-allowed') {
+                alert("마이크 권한을 허용해주세요.");
+                isSystemActive = false;
+                updateUI('OFF');
+            }
+        };
+    } else {
+        alert("이 브라우저는 음성 인식을 지원하지 않습니다. Chrome을 사용해주세요.");
+        startBtn.disabled = true;
+    }
+
+    // === 핵심 로직 함수 ===
+
+    function startSystem() {
+        if (isSystemActive) return;
+        try {
+            recognition.start();
+            isSystemActive = true;
+            updateUI('WAITING');
+            startBtn.disabled = true;
+            startBtn.textContent = "시스템 작동 중...";
+        } catch (e) { console.error(e); }
+    }
+
+    function startQuizMode() {
+        isRecordingQuiz = true;
+        finalTranscript = ""; 
+        userOutput.textContent = "듣고 있습니다... 암송하세요.";
+        userOutput.classList.remove('result-placeholder');
+        feedbackBox.style.display = 'none';
+        
+        updateUI('RECORDING');
+        clearTimeout(silenceTimer);
+    }
+
+    function resetAll() {
+        isRecordingQuiz = false;
+        finalTranscript = "";
+        clearTimeout(silenceTimer);
+        recognition.stop(); 
+
+        userOutput.innerHTML = "🔄 <strong>초기화되었습니다.</strong><br>'음성 인식'이라고 말하여 다시 시작하세요.";
+        feedbackBox.style.display = 'none';
+        updateUI('RESET');
+
+        setTimeout(() => {
+            if(isSystemActive) updateUI('WAITING');
+        }, 1500);
+    }
+
+    function finishQuiz(resultText) {
+        if (!isRecordingQuiz) return;
+        isRecordingQuiz = false; 
+
+        checkAnswer(resultText);
+        updateUI('WAITING'); 
+    }
+
+    function checkAnswer(userText) {
+        // 정답 비교 로직
+        const cleanCorrect = correctAnswer.replace(/[^\w\s가-힣]/g, '').replace(/\s/g, '');
+        const cleanUser = userText.replace(/[^\w\s가-힣]/g, '').replace(/\s/g, '');
+
+        let isCorrect = false;
+        if (cleanUser.includes(cleanCorrect) || cleanCorrect === cleanUser) {
+            isCorrect = true;
+        } else if (cleanUser.length > cleanCorrect.length * 0.9 && cleanCorrect.includes(cleanUser)) {
+             isCorrect = true;
+        }
+
+        if (isCorrect) {
+            feedbackBox.innerHTML = `<h3>🎉 정답입니다!</h3>완벽하게 암송하셨습니다.`;
+            feedbackBox.className = "feedback correct";
+            // [추가된 기능] 정답 음성 재생
+            speakFeedback("정답입니다");
+        } else {
+            feedbackBox.innerHTML = `
+                <h3>❌ 오답입니다.</h3>
+                <strong>내 입력:</strong> ${userText}<br><br>
+                <div class='correct-answer-box'>
+                    <strong>정답:</strong><br>${correctAnswer}
+                </div>
+            `;
+            feedbackBox.className = "feedback wrong";
+            // [추가된 기능] 오답 음성 재생
+            speakFeedback("오답입니다");
+        }
+    }
+
+    // === 음성 합성(TTS) 함수 ===
+    function speakFeedback(message) {
+        if ('speechSynthesis' in window) {
+            // 기존 발화 취소 (겹침 방지)
+            window.speechSynthesis.cancel();
+
+            const utterance = new SpeechSynthesisUtterance(message);
+            utterance.lang = 'ko-KR'; // 한국어 설정
+            utterance.rate = 1.0;     // 속도 (1.0 = 보통)
+            utterance.pitch = 1.0;    // 톤 (1.0 = 보통)
+            
+            window.speechSynthesis.speak(utterance);
+        }
+    }
+
+    // UI 업데이트
+    function updateUI(state) {
+        statusBadge.className = "status-badge";
+        if (state === 'WAITING') {
+            statusBadge.classList.add('status-waiting');
+            statusBadge.textContent = "호출어('음성인식') 대기 중...";
+        } else if (state === 'RECORDING') {
+            statusBadge.classList.add('status-recording');
+            statusBadge.textContent = "🔴 녹음 중 (5초 침묵 시 채점)";
+        } else if (state === 'RESET') {
+            statusBadge.classList.add('status-reset');
+            statusBadge.textContent = "♻️ 초기화 중...";
+        } else {
+            statusBadge.classList.add('status-ready');
+            statusBadge.textContent = "시스템 꺼짐";
+        }
+    }
+</script>
+
+</body>
+</html>
